@@ -26,23 +26,37 @@
 
 > Avant : 1,75 Go (463 Mo compressée), base `python:3.12` complète. Après : 264 Mo (68,7 Mo compressée, 195 Mo selon `check.sh`). Les outils de compilation de l'image complète et le cache pip ont disparu : seuls le venv `/opt/venv` et `app.py` sont copiés depuis l'étape `builder` (`diff /tmp/history-avant.txt /tmp/history-apres.txt`). La taille ne baisse pas davantage, parce que l'image de base `python:3.12-slim` (environ 120 Mo) et les dépendances (boto3/botocore surtout) restent nécessaires à l'exécution.
 
-## 2. Rôle Worker — @…
+## 2. Rôle Worker — @fdittoo-sys
 
 **Q1.** Que se passe-t-il si le worker plante **entre** `receive_message` et `delete_message` ? Le fichier est-il perdu ? Peut-il être traité deux fois ?
 
-> …
+> Le fichier n'est **pas perdu**. Un message reçu n'est pas supprimé de SQS, il devient seulement invisible pendant le `VisibilityTimeout` (30 s sur `jobs`). Si le worker plante avant `delete_message`, le message redevient visible et un autre worker (ou le même, une fois redémarré) le reçoit à nouveau. Le fichier, lui, est toujours dans S3. En revanche, le message **peut être traité deux fois** : SQS standard garantit une livraison *at-least-once*, pas *exactly-once*. Par exemple, si le worker écrit `DONE` puis plante juste avant le `delete_message`, le job sera retraité. Ce n'est pas grave parce que le traitement est **idempotent** : le même fichier donne les mêmes `lines`, `words`, `bytes` et le même `sha256`, et `update_item` réécrit les mêmes valeurs (seul `processed_at` change). Au SIGTERM, le worker termine le message en cours, rend immédiatement les autres messages du lot (`VisibilityTimeout=0`) et dispose de `stop_grace_period: 14s` pour s'arrêter sans être tué.
 
 **Q2.** Quelle différence faites-vous entre une erreur « définitive » (→ `FAILED`) et une erreur « passagère » (→ retry puis DLQ) ? Donnez un exemple de chaque.
 
-> …
+> Une erreur **définitive** ne disparaîtra pas en réessayant. Exemple : le fichier S3 est absent (`NoSuchKey`). Le worker lève `PermanentError`, écrit l'item `FAILED` avec `error = "fichier introuvable : s3://…"`, puis supprime le message. Le réessayer ne ferait que gaspiller 3 réceptions. Une erreur **passagère** peut réussir au prochain essai. Exemple : Floci ou DynamoDB momentanément injoignable (timeout réseau, `ClientError` autre que `NoSuchKey`). Le worker ne supprime pas le message et remet sa visibilité à 0 pour un retry immédiat. Un message **illisible** (JSON invalide, `job_id` ou `key` manquant) suit le même chemin, comme le prévoit le contrat : sans `job_id` fiable, on ne peut pas écrire de `FAILED`. Après 3 réceptions (`maxReceiveCount=3`), la RedrivePolicy le place dans `jobs-dlq` pour examen humain, sans jamais bloquer la file. Dans tous les cas, le worker ne plante pas : chaque message est traité dans un `try/except`, et `jobs_failed_total` est incrémenté.
 
 **Q3.** Pourquoi un long polling (`WaitTimeSeconds=10`) plutôt qu'une boucle `receive_message` + `sleep(1)` ?
 
-> …
+> - **Moins d'appels inutiles** : une boucle courte fait environ 60 appels par minute même quand la file est vide. Le long polling en fait environ 6, et SQS ne répond que lorsqu'il a un message ou que les 10 s sont écoulées. Sur un vrai AWS, chaque requête est facturée.
+> - **Moins de latence** : le message est rendu dès son arrivée, au lieu d'attendre jusqu'à 1 s de `sleep`. C'est utile le soir de la date limite.
+> - **Pas de faux vide** : le short polling n'interroge qu'un sous-ensemble des serveurs SQS et peut répondre « vide » alors qu'un message existe. Le long polling les interroge tous.
+>
+> La contrepartie : un `docker stop` peut attendre jusqu'à 10 s, le temps que l'appel en cours se termine. Mesuré : `docker compose stop worker` prenait 9,9 s, à la limite du SIGKILL envoyé par Docker au bout de 10 s. D'où le `stop_grace_period: 14s` demandé à la Plateforme, sous les 15 s exigés.
 
 **Q4.** Avec 2 replicas du worker en Swarm, comment SQS évite-t-il qu'un même message soit traité par les deux en même temps ? Montrez-le avec une requête PromQL.
 
-> …
+> Grâce au **VisibilityTimeout**. Quand un replica reçoit un message, SQS le rend invisible pour tous les autres consommateurs pendant 30 s. Seul ce replica possède le `ReceiptHandle` qui permet de le supprimer. L'autre replica reçoit donc d'autres messages : ils se **partagent** la file au lieu de se la disputer. Un doublon reste possible si un traitement dépasse le timeout (le message redevient visible), mais nos jobs prennent moins d'une seconde, et le traitement est idempotent (voir Q1).
+>
+> Répartition par replica (chacun est découvert via `tasks.worker`) :
+> ```promql
+> sum by (instance) (increase(jobs_processed_total[5m]))
+> ```
+> Pas de double traitement : le total traité égale le nombre d'uploads.
+> ```promql
+> sum(increase(jobs_processed_total[5m]))  ==  sum(increase(uploads_total[5m]))
+> ```
+> Mesuré pendant `./scripts/load.sh 200 8` : replica 1 → … jobs, replica 2 → … jobs, total … pour … uploads.
 
 ## 3. Rôle Plateforme — @KAYAM444
 
