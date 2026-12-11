@@ -8,7 +8,7 @@
 /api/                    @raphael-amrd
 
 # Rôle 2 — Worker
-/worker/                 @LOGIN_WORKER
+/worker/                 @fdittoo-sys
 
 # Rôle 3 — Plateforme
 /infra/                  @LOGIN_INFRA
@@ -20,6 +20,6 @@
 /observability/          @Raphael-fsvg974
 
 # Fichiers communs : toute l'équipe
-/docs/                   @raphael-amrd @LOGIN_WORKER @LOGIN_INFRA @Raphael-fsvg974
-/tests/                  @raphael-amrd @LOGIN_WORKER @LOGIN_INFRA @Raphael-fsvg974
-/RENDU.md                @raphael-amrd @LOGIN_WORKER @LOGIN_INFRA @Raphael-fsvg974
+/docs/                   @raphael-amrd @fdittoo-sys @LOGIN_INFRA @Raphael-fsvg974
+/tests/                  @raphael-amrd @fdittoo-sys @LOGIN_INFRA @Raphael-fsvg974
+/RENDU.md                @raphael-amrd @fdittoo-sys @LOGIN_INFRA @Raphael-fsvg974
