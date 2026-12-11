@@ -10,9 +10,11 @@ import os
 import signal
 import time
 from datetime import UTC, datetime
+from typing import Any
 
 import boto3
 from botocore.config import Config
+from botocore.exceptions import ClientError
 from prometheus_client import Counter, Histogram, start_http_server
 
 BUCKET_NAME = os.environ.get("BUCKET_NAME", "uploads")
@@ -24,8 +26,12 @@ SECRETS_DIR = os.environ.get("SECRETS_DIR", "/run/secrets")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s worker %(levelname)s %(message)s")
 log = logging.getLogger("worker")
 
-# TODO(worker): déclarer les métriques du contrat : Counters `jobs_processed_total`
-#   et `jobs_failed_total`, Histogram `job_processing_seconds`.
+# Métriques du contrat (exposées sur :METRICS_PORT/metrics)
+JOBS_PROCESSED = Counter("jobs_processed_total", "Jobs traités avec succès (status=DONE)")
+JOBS_FAILED = Counter("jobs_failed_total", "Jobs en échec (FAILED définitif ou message retenté)")
+PROCESSING_SECONDS = Histogram("job_processing_seconds", "Durée de traitement d'un message (secondes)")
+
+NOT_FOUND_CODES = {"NoSuchKey", "404", "NotFound"}
 
 
 class PermanentError(Exception):
@@ -64,33 +70,105 @@ def aws(service, kind="client"):
     )
 
 
-def compute_stats(data):
+def now_iso() -> str:
+    """Horodatage ISO 8601 UTC."""
+    return datetime.now(UTC).isoformat()
+
+
+def compute_stats(data: bytes) -> dict[str, Any]:
     """Calcule les statistiques du contrat pour le contenu `data` (bytes)."""
-    # TODO(worker): renvoyer {"lines", "words", "bytes", "sha256"} :
-    #   lines = nombre de lignes (str.splitlines), words = nombre de mots (str.split),
-    #   bytes = taille en octets, sha256 = empreinte hexadécimale (hashlib).
-    #   Décoder en UTF-8 avec errors="replace" pour ne jamais planter sur un binaire.
-    return {}
+    text = data.decode("utf-8", errors="replace")  # ne plante jamais, même sur un binaire
+    return {
+        "lines": len(text.splitlines()),
+        "words": len(text.split()),
+        "bytes": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
 
 
-def process(body, s3, table):
+def update_result(table: Any, job_id: str, attrs: dict[str, Any]) -> None:
+    """Met à jour l'item du job sans écraser les attributs écrits par l'API (created_at...).
+
+    Tous les noms passent par ExpressionAttributeNames : `status`, `bytes`... sont des mots
+    réservés DynamoDB.
+    """
+    table.update_item(
+        Key={"job_id": job_id},
+        UpdateExpression="SET " + ", ".join(f"#{k} = :{k}" for k in attrs),
+        ExpressionAttributeNames={f"#{k}": k for k in attrs},
+        ExpressionAttributeValues={f":{k}": v for k, v in attrs.items()},
+    )
+
+
+def process(body: str, s3: Any, table: Any) -> dict[str, Any]:
     """Traite un message SQS. Lève PermanentError si le job ne pourra jamais réussir."""
-    # TODO(worker): décoder le JSON du message (contrat), lire l'objet S3 (bucket, key),
-    #   calculer compute_stats et écrire l'item complet status=DONE (+ filename, processed_at).
-    #   Fichier absent (NoSuchKey) => lever PermanentError. JSON invalide => laisser l'exception
-    #   remonter : le message sera retenté puis partira en DLQ (maxReceiveCount=3).
-    raise NotImplementedError("TODO(worker): process()")
+    msg = json.loads(body)  # JSON invalide => exception qui remonte : retry puis DLQ
+    job_id = msg["job_id"]  # champ obligatoire manquant => idem
+    key = msg["key"]
+    bucket = msg.get("bucket", BUCKET_NAME)
+
+    try:
+        obj = s3.get_object(Bucket=bucket, Key=key)
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") in NOT_FOUND_CODES:
+            raise PermanentError(f"fichier introuvable : s3://{bucket}/{key}") from exc
+        raise  # autre erreur S3 (Floci indisponible...) : on retentera
+
+    stats = compute_stats(obj["Body"].read())
+    attrs = {
+        "status": "DONE",
+        "filename": msg.get("filename") or key.rsplit("/", 1)[-1],
+        **stats,
+        "processed_at": now_iso(),
+    }
+    update_result(table, job_id, attrs)
+    return {"job_id": job_id, **attrs}
+
+
+def job_id_of(body: str) -> str | None:
+    """Extrait le job_id d'un message, sans jamais lever d'exception."""
+    try:
+        return json.loads(body).get("job_id")
+    except (ValueError, AttributeError):
+        return None
+
+
+def release(sqs: Any, queue_url: str, receipt: str) -> None:
+    """Rend le message visible tout de suite : retry immédiat (la redrive policy gère la DLQ)."""
+    try:
+        sqs.change_message_visibility(QueueUrl=queue_url, ReceiptHandle=receipt, VisibilityTimeout=0)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("change_message_visibility impossible (%s) : retry après le timeout", exc)
 
 
 def handle(message, sqs, queue_url, s3, table):
     """Traite un message et décide de son sort : supprimé, FAILED, ou retenté (→ DLQ)."""
     receipt = message["ReceiptHandle"]
-    # TODO(worker): appeler process() en mesurant sa durée (PROCESSING_SECONDS) puis :
-    #   - succès          => delete_message + JOBS_PROCESSED ;
-    #   - PermanentError  => item status=FAILED avec "error", delete_message, JOBS_FAILED ;
-    #   - autre exception => change_message_visibility(VisibilityTimeout=0) pour un retry
-    #                        immédiat (la redrive policy l'enverra en DLQ), JOBS_FAILED.
-    #   Le worker ne doit JAMAIS planter à cause d'un message.
+    body = message.get("Body", "")
+    try:
+        with PROCESSING_SECONDS.time():
+            result = process(body, s3, table)
+    except PermanentError as exc:
+        JOBS_FAILED.inc()
+        job_id = job_id_of(body)
+        log.warning("job %s FAILED : %s", job_id, exc)
+        try:
+            if job_id:
+                update_result(table, job_id, {"status": "FAILED", "error": str(exc), "processed_at": now_iso()})
+            sqs.delete_message(QueueUrl=queue_url, ReceiptHandle=receipt)
+        except Exception:  # noqa: BLE001
+            log.exception("job %s : échec non enregistré, le message sera retenté", job_id)
+    except Exception as exc:  # noqa: BLE001 - le worker ne doit JAMAIS planter
+        JOBS_FAILED.inc()
+        log.error("message %s en échec (%s: %s) : retry puis DLQ", message.get("MessageId"), type(exc).__name__, exc)
+        release(sqs, queue_url, receipt)
+    else:
+        try:
+            sqs.delete_message(QueueUrl=queue_url, ReceiptHandle=receipt)
+        except Exception as exc:  # noqa: BLE001 - résultat déjà écrit : un retraitement est idempotent
+            log.warning("job %s DONE mais delete_message impossible (%s)", result["job_id"], exc)
+        JOBS_PROCESSED.inc()
+        log.info("job %s DONE (%d mots, sha256=%s)", result["job_id"], result["words"], result["sha256"][:12])
 
 
 def get_queue_url(sqs):
@@ -111,11 +189,23 @@ def main():
     sqs, s3 = aws("sqs"), aws("s3")
     table = aws("dynamodb", "resource").Table(TABLE_NAME)
     queue_url = get_queue_url(sqs)
+    if queue_url is None:  # SIGTERM reçu avant que la queue soit prête
+        log.info("arrêt propre")
+        return
     log.info("en écoute sur %s, métriques sur :%d", queue_url, METRICS_PORT)
     while running:
-        # TODO(worker): long polling SQS (receive_message, WaitTimeSeconds=10,
-        #   MaxNumberOfMessages=5) puis handle() pour chaque message reçu.
-        time.sleep(1)
+        try:
+            resp = sqs.receive_message(QueueUrl=queue_url, WaitTimeSeconds=10, MaxNumberOfMessages=5)
+        except Exception as exc:  # noqa: BLE001 - Floci indisponible : on attend et on réessaie
+            log.warning("receive_message impossible (%s), nouvel essai dans 2 s", exc)
+            time.sleep(2)
+            continue
+        for message in resp.get("Messages", []):
+            if not running:
+                # Arrêt demandé : on rend les messages restants du lot au lieu d'attendre le timeout
+                release(sqs, queue_url, message["ReceiptHandle"])
+                continue
+            handle(message, sqs, queue_url, s3, table)
     log.info("arrêt propre")
 
 
