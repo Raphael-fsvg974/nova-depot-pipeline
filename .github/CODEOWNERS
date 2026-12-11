@@ -16,10 +16,10 @@
 /stack.yml               @LOGIN_INFRA
 
 # Rôle 4 — CI & Ops
-/.github/workflows/      @LOGIN_OPS
-/observability/          @LOGIN_OPS
+/.github/workflows/      @Raphael-fsvg974
+/observability/          @Raphael-fsvg974
 
 # Fichiers communs : toute l'équipe
-/docs/                   @raphael-amrd @LOGIN_WORKER @LOGIN_INFRA @LOGIN_OPS
-/tests/                  @raphael-amrd @LOGIN_WORKER @LOGIN_INFRA @LOGIN_OPS
-/RENDU.md                @raphael-amrd @LOGIN_WORKER @LOGIN_INFRA @LOGIN_OPS
+/docs/                   @raphael-amrd @LOGIN_WORKER @LOGIN_INFRA @Raphael-fsvg974
+/tests/                  @raphael-amrd @LOGIN_WORKER @LOGIN_INFRA @Raphael-fsvg974
+/RENDU.md                @raphael-amrd @LOGIN_WORKER @LOGIN_INFRA @Raphael-fsvg974
