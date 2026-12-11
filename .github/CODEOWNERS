@@ -11,15 +11,15 @@
 /worker/                 @fdittoo-sys
 
 # Rôle 3 — Plateforme
-/infra/                  @LOGIN_INFRA
-/compose.yml             @LOGIN_INFRA
-/stack.yml               @LOGIN_INFRA
+/infra/                  @KAYAM444
+/compose.yml             @KAYAM444
+/stack.yml               @KAYAM444
 
 # Rôle 4 — CI & Ops
 /.github/workflows/      @Raphael-fsvg974
 /observability/          @Raphael-fsvg974
 
 # Fichiers communs : toute l'équipe
-/docs/                   @raphael-amrd @fdittoo-sys @LOGIN_INFRA @Raphael-fsvg974
-/tests/                  @raphael-amrd @fdittoo-sys @LOGIN_INFRA @Raphael-fsvg974
-/RENDU.md                @raphael-amrd @fdittoo-sys @LOGIN_INFRA @Raphael-fsvg974
+/docs/                   @raphael-amrd @fdittoo-sys @KAYAM444 @Raphael-fsvg974
+/tests/                  @raphael-amrd @fdittoo-sys @KAYAM444 @Raphael-fsvg974
+/RENDU.md                @raphael-amrd @fdittoo-sys @KAYAM444 @Raphael-fsvg974

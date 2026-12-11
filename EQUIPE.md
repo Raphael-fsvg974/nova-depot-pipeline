@@ -8,7 +8,7 @@
 |---|---|---|
 | @raphael-amrd | API | AMOURDOM Raphaël |
 | @fdittoo-sys | Worker | DITTOO Farhan |
-| @LOGIN_INFRA | Plateforme | <nom prénom> |
+| @KAYAM444 | Plateforme | Kayam ALLAOUIDDINE |
 | @Raphael-fsvg974 | CI & Ops | Raphael FERRIERE |
 
 <!--
