@@ -84,7 +84,25 @@
 
 **E1.** Décrivez le rolling update de l'API (version affichée par `/healthz` avant/après) et le rollback sur l'image cassée : commandes, durée, y a-t-il eu une coupure ?
 
-> …
+> **Observation** : boucle `while true; do curl -s localhost:8000/healthz; echo; sleep 0.5; done` dans un terminal séparé pendant toute la séquence.
+>
+> **Rolling update 1.0.0 → 1.1.0**
+> ```bash
+> TAG=1.1.0 docker compose build api && TAG=1.1.0 docker compose push api
+> docker service update --image localhost:5000/pipeline-api:1.1.0 pipeline_api
+> ```
+> Avant : `{"status":"ok","version":"1.0.0"}`. Pendant environ 15 s, les réponses alternent entre `1.0.0` et `1.1.0` : avec `order: start-first` et `parallelism: 1`, chaque nouveau replica démarre et devient healthy **avant** l'arrêt de l'ancien, et le routing mesh répartit les requêtes entre les deux versions. Après : `1.1.0` uniquement. **Aucune coupure** : aucune réponse vide ou en erreur sur environ 255 requêtes.
+>
+> **Rollback automatique sur une image cassée**
+> ```bash
+> printf 'FROM localhost:5000/pipeline-api:1.1.0
+CMD ["false"]
+' | docker build -t localhost:5000/pipeline-api:broken -
+> docker push localhost:5000/pipeline-api:broken
+> docker service update --image localhost:5000/pipeline-api:broken pipeline_api
+> docker service inspect pipeline_api --format '{{.UpdateStatus.State}} {{.Spec.TaskTemplate.ContainerSpec.Image}}'
+> ```
+> Rollback complet en **6 s** (UpdateStatus : 15:05:48 → 15:05:54 UTC). Sortie : `rollback: update rolled back due to failure or early termination of task …`, puis `rollback_completed localhost:5000/pipeline-api:1.1.0`. Le nouveau conteneur s'arrête immédiatement, `failure_action: rollback` déclenche le retour à `1.1.0`. Grâce à `start-first`, les replicas `1.1.0` n'ont jamais été arrêtés : `/healthz` a répondu `1.1.0` en continu, **sans coupure**.
 
 **E2.** Quelle modification du contrat (`docs/CONTRAT.md`) avez-vous dû négocier entre rôles ? Lien vers l'issue ou la PR.
 
