@@ -23,7 +23,7 @@ Plateforme
 | #11 | Dockerfile API : USER 10001 cohérent avec compose, PYTHONDONTWRITEBYTECODE compatible read_only, gunicorn n'écrit que dans /tmp |
 | #13 | Équipe Worker : les 4 @LOGIN_WORKER remplacés, signalé le conflit à venir avec ma #6 |
 | #19 | Contrat : ressources AWS, secrets et ports vérifiés contre init-aws.sh et compose.yml, case Plateforme cochée |
-| #26 | Worker : testé en local main + #26 + #30 avec le compose durci, e2e réussi ; lecture S3 en mémoire (compatible read_only), long polling 10 s < stop_grace_period 15 s, retry via RedrivePolicy |
+| #26 | Worker : testé en local main + #26 + #30 avec le compose durci, e2e réussi ; lecture S3 en mémoire (compatible read_only), long polling 10 s < stop_grace_period 14 s, retry via RedrivePolicy |
 | #30 | Dockerfile worker : USER 10001, HEALTHCHECK :9100/metrics joignable par Prometheus via back |
 | #33 | Job e2e : c'est mon compose qui tourne en CI ; proposé --wait-timeout pour éviter un job bloqué |
 | #35 | Badge CI : owner/repo exacts |
