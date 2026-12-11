@@ -102,7 +102,7 @@ CMD ["false"]
 > docker service update --image localhost:5000/pipeline-api:broken pipeline_api
 > docker service inspect pipeline_api --format '{{.UpdateStatus.State}} {{.Spec.TaskTemplate.ContainerSpec.Image}}'
 > ```
-> Sortie : `rollback: update rolled back due to failure or early termination of task …`, puis `rollback_completed localhost:5000/pipeline-api:1.1.0`. Le nouveau conteneur s'arrête immédiatement, `failure_action: rollback` déclenche le retour à `1.1.0`. Grâce à `start-first`, les replicas `1.1.0` n'ont jamais été arrêtés : `/healthz` a répondu `1.1.0` en continu, **sans coupure**.
+> Rollback complet en **6 s** (UpdateStatus : 15:05:48 → 15:05:54 UTC). Sortie : `rollback: update rolled back due to failure or early termination of task …`, puis `rollback_completed localhost:5000/pipeline-api:1.1.0`. Le nouveau conteneur s'arrête immédiatement, `failure_action: rollback` déclenche le retour à `1.1.0`. Grâce à `start-first`, les replicas `1.1.0` n'ont jamais été arrêtés : `/healthz` a répondu `1.1.0` en continu, **sans coupure**.
 
 **E2.** Quelle modification du contrat (`docs/CONTRAT.md`) avez-vous dû négocier entre rôles ? Lien vers l'issue ou la PR.
 
