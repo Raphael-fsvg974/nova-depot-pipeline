@@ -65,7 +65,7 @@ services:
     image: ${REGISTRY:-localhost:5000}/pipeline-worker:${TAG:-1.0.0}
     <<: *hardening
     environment: *aws-env
-    stop_grace_period: 15s             # laisse le temps de finir le long polling (10 s)
+    stop_grace_period: 14s             # laisse le temps de finir le long polling (10 s)
     depends_on:
       init:
         condition: service_completed_successfully

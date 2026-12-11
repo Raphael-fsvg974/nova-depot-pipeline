@@ -74,7 +74,7 @@ services:
     image: ${REGISTRY:-localhost:5000}/pipeline-worker:${TAG:-1.0.0}
     environment: *aws-env
     networks: [back]
-    stop_grace_period: 15s
+    stop_grace_period: 14s
     secrets: [aws_access_key_id, aws_secret_access_key]
     <<: *hardening
     deploy:
