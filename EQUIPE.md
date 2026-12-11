@@ -7,7 +7,7 @@
 | Login GitHub | Rôle(s) | Prénom Nom |
 |---|---|---|
 | @raphael-amrd | API | AMOURDOM Raphaël |
-| @LOGIN_WORKER | Worker | <nom prénom> |
+| @fdittoo-sys | Worker | DITTOO Farhan |
 | @LOGIN_INFRA | Plateforme | <nom prénom> |
 | @Raphael-fsvg974 | CI & Ops | Raphael FERRIERE |
 
