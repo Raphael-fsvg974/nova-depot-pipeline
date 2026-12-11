@@ -44,23 +44,23 @@
 
 > …
 
-## 3. Rôle Plateforme — @…
+## 3. Rôle Plateforme — @KAYAM444
 
 **Q1.** Pourquoi le worker n'est-il **pas** sur le réseau `front` ? Quel risque concret cela évite-t-il ?
 
-> …
+> `front` est le réseau exposé aux clients (API :8000, Grafana :3000, Prometheus :9090). Le worker ne reçoit aucune requête entrante : il ne fait que consommer SQS et écrire dans S3/DynamoDB, tous joignables via `back`. Principe du moindre privilège et segmentation : un service compromis sur `front` (Grafana par exemple, qui n'est que sur `front`) ne peut ni joindre le worker et son `/metrics` non authentifié, ni Floci, dont les identifiants sont factices (`test`/`test`). Sans cette séparation, un attaquant pourrait lire ou vider le bucket `uploads`, injecter des messages dans `jobs` ou modifier la table `results`. Vérifié à l'exécution par `check.sh infra` (`docker inspect` : worker absent de `pipeline_front`).
 
 **Q2.** Named volume ou bind mount : lequel avez-vous utilisé pour quoi, et pourquoi ?
 
-> …
+> **Named volumes** pour les données à conserver : `floci-data` (état S3/SQS/DynamoDB avec `FLOCI_STORAGE_MODE=persistent`), `prometheus-data` et `grafana-data`. Ils sont gérés par Docker, indépendants de l'arborescence de l'hôte, survivent à `docker compose down` (sauf `-v`) et fonctionnent aussi en Swarm. **Bind mounts en lecture seule (`:ro`)** pour la configuration versionnée dans le dépôt en dev : `infra/init`, `prometheus.yml` et le provisioning Grafana. Une modification du fichier est prise en compte sans rebuild. En Swarm, ces bind mounts sont remplacés par des `configs`, car un chemin de l'hôte n'existe pas forcément sur chaque nœud.
 
 **Q3.** Pourquoi `docker stack deploy` a-t-il besoin d'une registry, alors que `docker compose` non ?
 
-> …
+> `docker compose` construit les images (`build:`) et les exécute sur la même machine, qui les a dans son cache local. `docker stack deploy` ignore `build:` : le Swarm planifie les tâches sur n'importe quel nœud du cluster, et chaque nœud doit pouvoir **tirer** l'image par son nom. Il faut donc une registry accessible par tous les nœuds. D'où la registry `localhost:5000` lancée par `swarm-up.sh`, et le `build` + `push` avant le déploiement.
 
 **Q4.** Les Docker secrets n'existent qu'en mode Swarm. Où se trouve le secret dans le conteneur, et en quoi est-ce mieux qu'une variable d'environnement ?
 
-> …
+> Le secret est monté comme un fichier dans `/run/secrets/<nom>` (ici `/run/secrets/aws_access_key_id` et `/run/secrets/aws_secret_access_key`), sur un **tmpfs** : en mémoire, jamais écrit sur le disque. Il est chiffré dans le journal Raft des managers, transmis en TLS uniquement aux nœuds qui exécutent une tâche qui en a besoin, et seuls les services qui le déclarent (init, api, worker) y ont accès. Une variable d'environnement, elle, est visible en clair dans `docker inspect`, dans `/proc/<pid>/environ`, héritée par les processus enfants, souvent recopiée dans les logs ou les rapports d'erreur, et écrite dans les fichiers compose. Nos services lisent `/run/secrets/<nom>` et ne se replient sur `AWS_ACCESS_KEY_ID` qu'en mode compose (dev et tests).
 
 ## 4. Rôle CI & Ops — @…
 
