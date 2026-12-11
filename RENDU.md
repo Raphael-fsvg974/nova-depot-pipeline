@@ -8,23 +8,23 @@
 
 ---
 
-## 1. Rôle API — @…
+## 1. Rôle API — @raphael-amrd
 
 **Q1.** Pourquoi `POST /upload` renvoie-t-il `202 Accepted` et pas `200 OK` ? Que doit faire le client ensuite ?
 
-> …
+> `202 Accepted` signifie « reçu, traitement en cours » : au moment de la réponse, le fichier est seulement archivé dans S3 et mis en file dans SQS. Le comptage et le SHA-256 se font plus tard, côté worker. Un `200` laisserait croire que tout est terminé. Le client garde le `job_id` et interroge `GET /status/<job_id>` jusqu'à obtenir `DONE` ou `FAILED`.
 
 **Q2.** Dans quel ordre l'API écrit-elle dans S3, DynamoDB et SQS ? Que se passerait-il si on envoyait le message SQS **avant** d'écrire `PENDING` ?
 
-> …
+> L'ordre est S3 → DynamoDB `PENDING` → SQS. Le fichier doit exister avant que le worker le lise, et l'item doit exister avant le message. Si le message partait avant `PENDING`, un worker rapide pourrait écrire `DONE`, puis l'API écraserait cet item avec `PENDING` : le job resterait bloqué en `PENDING` pour toujours.
 
 **Q3.** Comment l'API obtient-elle ses identifiants AWS en compose, puis en Swarm ? Pourquoi garder un « repli » sur les variables d'environnement ?
 
-> …
+> `read_secret()` lit d'abord le fichier `/run/secrets/aws_access_key_id` (Docker secret, monté en Swarm), puis, à défaut, la variable `AWS_ACCESS_KEY_ID` (définie dans `compose.yml` et dans les tests). Le repli permet au même code et à la même image de tourner partout, car les Docker secrets n'existent qu'en mode Swarm.
 
 **Q4.** Comparez `docker history` de votre image avant / après le multi-stage. Qu'est-ce qui a disparu de l'image finale, et pourquoi la taille ne baisse-t-elle pas autant qu'espéré ?
 
-> …
+> Avant : 1,75 Go (463 Mo compressée), base `python:3.12` complète. Après : 264 Mo (68,7 Mo compressée, 195 Mo selon `check.sh`). Les outils de compilation de l'image complète et le cache pip ont disparu : seuls le venv `/opt/venv` et `app.py` sont copiés depuis l'étape `builder` (`diff /tmp/history-avant.txt /tmp/history-apres.txt`). La taille ne baisse pas davantage, parce que l'image de base `python:3.12-slim` (environ 120 Mo) et les dépendances (boto3/botocore surtout) restent nécessaires à l'exécution.
 
 ## 2. Rôle Worker — @…
 
