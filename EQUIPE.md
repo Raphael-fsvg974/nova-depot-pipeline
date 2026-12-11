@@ -2,14 +2,14 @@
 
 **Nom de l'équipe** : Kbo dur 
 
-**Dépôt** : https://github.com/<owner>/<repo>
+**Dépôt** : https://github.com/Raphael-fsvg974/nova-depot-pipeline
 
 | Login GitHub | Rôle(s) | Prénom Nom |
 |---|---|---|
 | @raphael-amrd | API | AMOURDOM Raphaël |
 | @LOGIN_WORKER | Worker | <nom prénom> |
 | @LOGIN_INFRA | Plateforme | <nom prénom> |
-| @LOGIN_OPS | CI & Ops | <nom prénom> |
+| @Raphael-fsvg974 | CI & Ops | Raphael FERRIERE |
 
 <!--
 Règles :
