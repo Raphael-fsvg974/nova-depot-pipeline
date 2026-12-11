@@ -1,12 +1,12 @@
 # 👥 Équipe
 
-**Nom de l'équipe** : <nom de l'équipe>
+**Nom de l'équipe** : Kbo dur 
 
 **Dépôt** : https://github.com/<owner>/<repo>
 
 | Login GitHub | Rôle(s) | Prénom Nom |
 |---|---|---|
-| @LOGIN_API | API | <nom prénom> |
+| @raphael-amrd | API | AMOURDOM Raphaël |
 | @LOGIN_WORKER | Worker | <nom prénom> |
 | @LOGIN_INFRA | Plateforme | <nom prénom> |
 | @LOGIN_OPS | CI & Ops | <nom prénom> |
