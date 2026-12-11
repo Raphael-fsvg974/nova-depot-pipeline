@@ -114,7 +114,12 @@ CMD ["false"]
 
 **E4.** Si vous deviez passer de 1 à 3 nœuds Swarm, que faudrait-il changer (registry, volumes, Floci…) ?
 
-> …
+> - **Initialisation du cluster** : `swarm-up.sh` fait `docker swarm init --advertise-addr 127.0.0.1`. Il faut annoncer une vraie IP joignable par les autres nœuds, puis les joindre avec `docker swarm join --token …`. Idéalement 3 managers, car Raft a besoin d'un quorum (2/3) et le cluster tolère alors la perte d'un nœud. Ports à ouvrir entre nœuds : 2377/tcp (gestion), 7946/tcp+udp (gossip), 4789/udp (VXLAN des réseaux overlay `front`/`back`). L'option `encrypted` peut chiffrer `back`.
+> - **Registry** : la nôtre écoute sur `127.0.0.1:5000` du seul manager. Les autres nœuds ne pourraient pas tirer `localhost:5000/pipeline-api`. Il faut une registry joignable par tous : la déployer comme service Swarm avec TLS (ou la déclarer en `insecure-registries` sur chaque démon), ou utiliser directement **GHCR**, où la CI publie déjà les images scannées (`docker stack deploy --with-registry-auth`).
+> - **Volumes** : un named volume est **local à un nœud**. Si Swarm replanifie Floci, Prometheus ou Grafana ailleurs, ils repartent sur un volume vide, et les données (`uploads`, `results`, l'historique des métriques) sont perdues. Il faut soit épingler ces services avec des contraintes de placement (`node.labels.storage == true`), soit utiliser un stockage partagé (NFS, plugin de volume ou volumes CSI de cluster).
+> - **Floci** : service à état unique, non répliquable (son état est dans `floci-data`). Il reste à `replicas: 1`, épinglé sur le nœud qui porte son volume. C'est un point unique de défaillance : en vraie production, on le remplacerait par les services AWS managés (S3, SQS, DynamoDB).
+> - **Services sans état** : l'API et le worker se répartissent naturellement. On peut augmenter `replicas` et ajouter `placement.preferences: [spread: node.id]` pour ne pas tout concentrer sur un nœud. Le routing mesh publie `:8000` sur **chaque** nœud.
+> - **Rien à changer** pour les **secrets** et les **configs** (répliqués par Raft et chiffrés, distribués uniquement aux nœuds qui en ont besoin), ni pour Prometheus, dont `tasks.api` / `tasks.worker` résolvent les replicas quel que soit le nœud. Portainer reste contraint sur un manager ; on ajouterait son agent en mode `global`, et cAdvisor / node-exporter en `global` pour avoir des métriques par nœud.
 
 ## 6. Post-mortem d'incident (séquence 4)
 
